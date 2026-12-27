@@ -204,6 +204,7 @@ def __move(medias: List[Media], target_path: Path) -> Tuple[str, bool]:
         date_group_medias[media.date_str].append(media)
 
     all_count = 0
+    total_bytes = 0
     for key in date_group_medias:
         # 日付フォルダ作成
         date_dir: Path = target_path.joinpath(key)
@@ -212,6 +213,7 @@ def __move(medias: List[Media], target_path: Path) -> Tuple[str, bool]:
         media_list = date_group_medias[key]
         count = 0
         for media in media_list:
+            file_size = Path(media.path).stat().st_size
             # ファイルを日付フォルダにコピー
             new_path_str = shutil.move(media.path, str(date_dir))
             # 撮影日不明の場合はリネームしない
@@ -225,6 +227,7 @@ def __move(medias: List[Media], target_path: Path) -> Tuple[str, bool]:
                 )
             )
             count += 1
+            total_bytes += file_size
 
             # 処理済みとして登録
             _regist_media(media.path)
@@ -235,7 +238,9 @@ def __move(medias: List[Media], target_path: Path) -> Tuple[str, bool]:
         all_count += count
 
     logging.info("{} files moved.".format(all_count))
-    move_result_simple = "{} files moved.\n{}".format(all_count, move_result_simple)
+    move_result_simple = "{} files moved.\nTotal size: {:,} B\n{}".format(
+        all_count, total_bytes, move_result_simple
+    )
     is_no_move = True if all_count == 0 else False
 
     return move_result_simple, is_no_move
