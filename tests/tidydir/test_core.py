@@ -1,6 +1,10 @@
-import pytest
+import json
 import os
 import shutil
+from unittest.mock import Mock
+
+import pytest
+from tidydir import core
 from tidydir.core import organize, _get_path
 
 
@@ -56,6 +60,44 @@ class TestCore:
             os.path.exists("./tests/data-tmp/2022-12-27/2022-12-27_11-34-49-02.MOV")
             is True
         )
+
+    def test_notification_total_size(self, tmp_path, monkeypatch, capsys):
+        source = tmp_path / "source"
+        output = tmp_path / "output"
+        source.mkdir()
+        output.mkdir()
+        monkeypatch.setattr(core, "DB_NAME", str(tmp_path / "tidydir.db"))
+        monkeypatch.setattr(core, "LINE_POST_URL", "https://example.invalid/line")
+        monkeypatch.setattr(core, "SLACK_POST_URL", "https://example.invalid/slack")
+        post = Mock()
+        monkeypatch.setattr(core.requests, "post", post)
+        monkeypatch.setattr(
+            core.Media,
+            "_get_shooting_datetime_str",
+            lambda self, path: "2022:12:27 11:34:49" if path.name == "a.mov" else "",
+        )
+
+        (output / "a.mov").write_bytes(b"a" * 1000)
+        (output / "b.mov").write_bytes(b"b" * 24)
+        (output / "old").mkdir()
+        (output / "old" / "c.mov").write_bytes(b"c" * 500)
+        organize(str(source), str(output))
+
+        summary = capsys.readouterr().out.strip()
+        assert "2 files moved." in summary
+        assert "Total size: 1,024 B" in summary
+        assert "2022-12-27 (count: 1)" in summary
+        assert "撮影日不明 (count: 1)" in summary
+        assert post.call_count == 2
+        urls = {call.args[0] for call in post.call_args_list}
+        assert urls == {core.LINE_POST_URL, core.SLACK_POST_URL}
+        for call in post.call_args_list:
+            assert summary in json.loads(call.kwargs["data"])["message"]
+
+        post.reset_mock()
+        organize(str(source), str(output))
+        post.assert_not_called()
+        assert capsys.readouterr().out == ""
 
     def test_get_path_error1(self):
         with pytest.raises(FileNotFoundError):
